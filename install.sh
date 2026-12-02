@@ -317,6 +317,16 @@ EOF
     install -m 0600 "$work/links.txt" "$config_dir/links.txt"
 }
 
+show_client_summary() {
+    local -a links
+    mapfile -t links < "$config_dir/links.txt"
+    printf '\n%s\n' '========================================' 'NaiveProxy is ready' '========================================'
+    printf '\n%s\n  %s\n\n%s\n  %s\n' 'HTTPS link' "${links[0]}" 'QUIC link' "${links[1]}"
+    printf '\n%-15s %s\n%-15s %s\n' 'Client config' "$config_dir/client.json" 'Saved links' "$config_dir/links.txt"
+    printf '\n%s\n' 'These links contain the proxy password. Store them securely.'
+    printf '\n%s\n' 'Place your website files in /var/www/html, with index.html as the home page.'
+}
+
 detect_ssh_ports() {
     local socket_list='' listeners port
     local -a socket_ports=()
@@ -561,6 +571,14 @@ configure_firewall() {
     if [[ $os_id == ubuntu ]]; then configure_ufw; else configure_nft; fi
 }
 
+show_fail2ban_config() {
+    printf '\nFail2ban SSH configuration (%s)\n' "$jail"
+    awk '
+        /^\[/ {sshd = ($0 == "[sshd]")}
+        sshd && (/^\[sshd\]$/ || /^(enabled|backend|journalmatch|port|banaction|ignoreip|findtime|maxretry|bantime)[[:space:]]*=/)
+    ' "$jail"
+}
+
 configure_fail2ban() {
     local address='' ports config _attempt
     local -a packages=(fail2ban python3-systemd)
@@ -575,6 +593,7 @@ configure_fail2ban() {
     if systemctl is-active --quiet fail2ban.service; then
         if [[ -f $jail ]] && fail2ban-client status sshd >/dev/null 2>&1; then
             say 'The Fail2ban SSH jail is already active.'
+            show_fail2ban_config
             return 0
         fi
         warn 'Fail2ban is already managed on this VPS. Its configuration was not changed.'
@@ -619,6 +638,7 @@ EOF
         for _attempt in {1..10}; do
             if fail2ban-client status sshd >/dev/null 2>&1; then
                 say 'Fail2ban is active for SSH.'
+                show_fail2ban_config
                 return 0
             fi
             sleep 0.5
@@ -658,6 +678,11 @@ main() {
     trap 'die "A required command failed at line $LINENO."' ERR
     if [[ -f $config_dir/credentials ]]; then reuse_service; else install_service; fi
     write_client_files
+    printf '\n%s\n' 'Inbound ports allowed by the firewall setup' \
+        '  TCP 22       SSH' '  TCP 80, 443  HTTP and HTTPS' '  UDP 443      QUIC'
+    if [[ $os_id == ubuntu ]]; then
+        say 'Existing UFW rules and policy are kept.'
+    fi
     if ask_yes 'Configure the firewall?'; then
         configure_firewall || warn 'The optional firewall setup did not complete.'
     fi
@@ -679,9 +704,7 @@ main() {
         update_pending=0
         say "NaiveProxy server updated to $release."
     fi
-    say "Client files: $config_dir/client.json and $config_dir/links.txt"
-    say 'These links contain the proxy password. Store them securely.'
-    cat "$config_dir/links.txt"
+    show_client_summary
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

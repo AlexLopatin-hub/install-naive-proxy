@@ -46,6 +46,33 @@ The installer skips firewall setup unless SSH is listening exclusively on TCP 22
 - **Debian** uses a dedicated nftables input table. If you opt in, it allows TCP 22/80/443, UDP 443, and existing connections. It drops other new inbound traffic except loopback, ICMP, and DHCP replies.
 - **Fail2ban** protects SSH using the systemd journal. On a remote run, the current SSH client IP is exempted before the jail starts. The installer skips firewall changes or Fail2ban setup when it cannot identify the information needed to protect SSH access or detects a conflicting configuration.
 
+## Uninstall
+
+Remove the proxy service, binary, configuration, client files, and Caddy's certificate storage. Back up anything you want to keep. Your website files in `/var/www/html` are separate.
+
+1. If you enabled the installer-managed firewall on Debian, remove its systemd unit before deleting the proxy configuration. Stopping the unit removes its dedicated nftables table. This also removes the restrictions that table enforced.
+
+   ```bash
+   sudo systemctl disable --now naiveproxy-firewall.service &&
+     sudo rm -- /etc/systemd/system/naiveproxy-firewall.service
+   ```
+
+2. Stop and remove NaiveProxy.
+
+   ```bash
+   sudo systemctl disable --now naiveproxy.service &&
+     sudo rm -f -- /etc/systemd/system/naiveproxy.service /usr/local/bin/naiveproxy-caddy /usr/local/bin/naiveproxy-caddy.rollback &&
+     sudo systemctl daemon-reload &&
+     sudo rm -r -- /etc/naiveproxy /var/lib/naiveproxy &&
+     sudo userdel naiveproxy
+   ```
+
+3. If you also want to undo the optional or system-wide settings, use the relevant steps below.
+
+   - **Ubuntu UFW.** Review `sudo ufw status numbered`. If the installer added the proxy rules and you no longer need them, remove them with `sudo ufw delete allow 80/tcp`, `sudo ufw delete allow 443/tcp`, and `sudo ufw delete allow 443/udp`. Keep the OpenSSH rule and any rules other services use.
+   - **Fail2ban.** If the installer set up a dedicated Fail2ban service and you want to stop SSH protection, run `sudo systemctl disable --now fail2ban.service && sudo rm -- /etc/fail2ban/jail.d/99-naiveproxy-sshd.local`. If you manage other Fail2ban jails on the server, review your existing configuration before removing the SSH settings.
+   - **TCP BBR.** Run `sudo rm -- /etc/sysctl.d/99-naiveproxy-bbr.conf` if you no longer want the installer to set BBR at boot. The current kernel setting remains effective until it is changed or the VPS reboots.
+
 ## Check the service
 
 ```bash
