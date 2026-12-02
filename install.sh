@@ -5,6 +5,7 @@ umask 077
 
 readonly archive_name=caddy-forwardproxy-naive.tar.xz
 readonly config_dir=/etc/naiveproxy
+readonly caddyfile=$config_dir/Caddyfile
 readonly state_dir=/var/lib/naiveproxy
 readonly binary=/usr/local/bin/naiveproxy-caddy
 readonly backup=$binary.rollback
@@ -148,15 +149,15 @@ fetch_caddy() {
 
 validate_caddy() {
     XDG_DATA_HOME=$work XDG_CONFIG_HOME=$work "$1" validate \
-        --config "$config_dir/Caddyfile" --adapter caddyfile > "$work/caddy-check.log" 2>&1 \
+        --config "$2" --adapter caddyfile > "$work/caddy-check.log" 2>&1 \
         || die 'The downloaded server rejected the NaiveProxy configuration.'
 }
 
 write_server_config() {
-    cat > "$config_dir/Caddyfile" <<EOF
+    cat > "$work/Caddyfile" <<EOF
 {
     admin off
-    order forward_proxy before respond
+    order forward_proxy before file_server
     servers :443 {
         protocols h1 h2 h3
     }
@@ -166,7 +167,8 @@ write_server_config() {
 }
 
 :443, $domain {
-    forward_proxy {
+    @tunnel method CONNECT
+    forward_proxy @tunnel {
         basic_auth $client_user $password
         hide_ip
         hide_via
@@ -175,11 +177,10 @@ write_server_config() {
             deny ::/128 ::1/128 64:ff9b::/96 64:ff9b:1::/48 fc00::/7 fe80::/10 fec0::/10 ff00::/8
         }
     }
-    respond 404
+    root * /var/www/html
+    file_server
 }
 EOF
-    chgrp naiveproxy "$config_dir/Caddyfile"
-    chmod 0640 "$config_dir/Caddyfile"
 }
 
 install_service() {
@@ -203,7 +204,8 @@ install_service() {
     password=$(openssl rand -hex 24)
     [[ $password =~ ^[0-9a-f]{48}$ ]] || die 'Could not generate proxy credentials.'
     write_server_config
-    validate_caddy "$work/caddy"
+    validate_caddy "$work/caddy" "$work/Caddyfile"
+    install -m 0640 -g naiveproxy "$work/Caddyfile" "$caddyfile"
     created_binary=1
     install -m 0755 "$work/caddy" "$binary"
     printf '%s\n%s\n' "$domain" "$password" > "$config_dir/credentials"
@@ -245,11 +247,10 @@ EOF
 
 restore_previous_caddy() {
     [[ -f $backup && ! -L $backup && -O $backup && -x $backup ]] || return 1
-    if [[ $backup -ef $binary ]]; then
-        rm -f -- "$backup" || return 1
-        if systemctl is-active --quiet naiveproxy.service; then return 0; fi
-    else
+    if [[ ! $backup -ef $binary ]]; then
         mv -fT -- "$backup" "$binary" || return 1
+    else
+        rm -- "$backup" || return 1
     fi
     systemctl reset-failed naiveproxy.service >/dev/null 2>&1 || true
     systemctl restart naiveproxy.service
@@ -258,14 +259,14 @@ restore_previous_caddy() {
 reuse_service() {
     local -a saved
     [[ $(stat -c '%u:%a:%F' "$config_dir/credentials") == '0:600:regular file' &&
-        -f $unit && -x $binary && -f $bbr_file ]] || die 'The existing NaiveProxy installation is incomplete.'
+        -f $unit && -x $binary && -f $bbr_file && -f $caddyfile ]] || die 'The existing NaiveProxy installation is incomplete.'
     mapfile -t saved < "$config_dir/credentials"
     [[ ${#saved[@]} == 2 && ${saved[1]} =~ ^[0-9a-f]{48}$ ]] || die 'The saved credentials are invalid.'
     [[ ${saved[0]} == "$domain" ]] || die "NaiveProxy is already configured for ${saved[0]}."
     [[ $(< "$bbr_file") == "$bbr_key = bbr" ]] || die 'The existing BBR configuration has been changed.'
     password=${saved[1]}
     if [[ -e $backup || -L $backup ]]; then
-        say 'Recovering the previous server binary from an interrupted update.'
+        say 'Recovering the previous server from an interrupted update.'
         restore_previous_caddy || die 'Could not recover the previous server. Check journalctl -u naiveproxy.service.'
     fi
     enable_bbr
@@ -280,7 +281,7 @@ reuse_service() {
         systemctl enable --now naiveproxy.service || die 'Could not start naiveproxy.service.'
         return
     fi
-    validate_caddy "$work/caddy"
+    validate_caddy "$work/caddy" "$caddyfile"
     say "Updating the NaiveProxy server to $release."
     systemctl enable naiveproxy.service || die 'Could not enable naiveproxy.service.'
     staged_binary=$(mktemp -- "$binary.next.XXXXXXXX")

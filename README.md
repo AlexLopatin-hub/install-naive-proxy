@@ -6,7 +6,8 @@ The installer sets up an authenticated NaiveProxy server with HTTPS (HTTP/2), QU
 
 1. Point a public domain's DNS A record to the VPS. Add an AAAA record only if the VPS also accepts traffic at that IPv6 address. Use DNS-only records if your DNS provider offers a proxy toggle.
 2. In your VPS provider's firewall or security group, allow inbound TCP 80, TCP 443, and UDP 443. Keep access to your existing SSH port.
-3. Run this command over SSH from Bash as root. The VPS needs `curl` to download the installer from the repository's default branch.
+3. Before installation, put your website in `/var/www/html` on the VPS. For the domain's home page, provide an `index.html` readable by the `naiveproxy` service user. Only put files you intend to publish in this directory.
+4. Run this command over SSH from Bash as root. The VPS needs `curl` to download the installer from the repository's default branch.
 
    ```bash
    bash <(curl -fsSL https://raw.githubusercontent.com/AlexLopatin-hub/install-naive-proxy/HEAD/install.sh)
@@ -18,7 +19,7 @@ The installer sets up an authenticated NaiveProxy server with HTTPS (HTTP/2), QU
    sudo bash -c 'bash <(curl -fsSL https://raw.githubusercontent.com/AlexLopatin-hub/install-naive-proxy/HEAD/install.sh)'
    ```
 
-Enter the domain when prompted. On success, the installer prints two import links.
+Enter the domain when prompted. Opening the domain in a browser serves your website. On success, the installer prints two import links.
 
 ```text
 naive+https://USER:PASSWORD@DOMAIN:443
