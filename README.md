@@ -22,8 +22,8 @@ The installer sets up an authenticated NaiveProxy server with HTTPS (HTTP/2), QU
 Enter the domain when prompted. Opening the domain in a browser serves your website. On success, the installer prints two import links.
 
 ```text
-naive+https://USER:PASSWORD@DOMAIN:443
-naive+quic://USER:PASSWORD@DOMAIN:443
+naive+https://USER:PASSWORD@DOMAIN:443#naive-https
+naive+quic://USER:PASSWORD@DOMAIN:443#naive-quic
 ```
 
 Import either link into a compatible client. For the official NaiveProxy CLI, securely copy `/etc/naiveproxy/client.json` to your device and run `naive client.json`. The client listens on `127.0.0.1:1080`. Set the JSON proxy scheme to `quic://` to use QUIC with the CLI.

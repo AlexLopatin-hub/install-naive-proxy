@@ -312,7 +312,7 @@ write_client_files() {
     "proxy": "https://$url"
 }
 EOF
-    printf 'naive+https://%s\nnaive+quic://%s\n' "$url" "$url" > "$work/links.txt"
+    printf 'naive+https://%s#naive-https\nnaive+quic://%s#naive-quic\n' "$url" "$url" > "$work/links.txt"
     install -m 0600 "$work/config.json" "$config_dir/client.json"
     install -m 0600 "$work/links.txt" "$config_dir/links.txt"
 }
